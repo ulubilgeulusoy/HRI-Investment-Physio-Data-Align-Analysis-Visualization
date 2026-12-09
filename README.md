@@ -53,6 +53,20 @@ Startup behavior:
 4. Open `Open Feature GUI` to compute marker-based features.
 5. Use visualizer and overlay sections for QA.
 
+### Start-referenced manual alignment
+
+For an XDF recording that begins partway through a longer ACQ session, select
+`manual_start` in the Alignment mode menu. Enter the ACQ second at which XDF
+time zero begins, plus an optional signed fine-tune adjustment. The resulting
+aligned CSV is limited to the ACQ/XDF overlap; ACQ samples after that XDF file
+ends are excluded. `manual_end` retains the older end-referenced behavior.
+
+Use `alignment_offset_gui.py` to find the start position interactively:
+
+```powershell
+python alignment_offset_gui.py
+```
+
 ## GUI Sections
 
 1. `Raw import`

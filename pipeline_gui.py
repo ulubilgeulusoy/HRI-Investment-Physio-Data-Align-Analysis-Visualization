@@ -18,6 +18,7 @@ class App:
         self.progress=tk.DoubleVar(value=0.0); self.progress_text=tk.StringVar(value='0%')
         self.flat_win=tk.DoubleVar(value=2.0); self.flat_rel=tk.DoubleVar(value=0.02); self.tol=tk.DoubleVar(value=0.05); self.include=tk.BooleanVar(value=True)
         self.align_mode=tk.StringVar(value='auto'); self.manual_t_opt=tk.DoubleVar(value=0.0)
+        self.manual_start_s=tk.DoubleVar(value=0.0); self.manual_fine_s=tk.DoubleVar(value=0.0)
         self.scope=tk.StringVar(value='all'); self.xcol=tk.StringVar(); self.ycol=tk.StringVar(); self.mcol=tk.StringVar(); self.mstart=tk.StringVar(); self.mend=tk.StringVar()
         self.x_label=tk.StringVar(); self.y_label=tk.StringVar(); self.plot_title=tk.StringVar(); self.multi_x_label=tk.StringVar(); self.multi_y_label=tk.StringVar(); self.multi_plot_title=tk.StringVar()
         self.time_unit=tk.StringVar(value='seconds')
@@ -59,20 +60,24 @@ class App:
             f2,
             textvariable=self.align_mode,
             state='readonly',
-            width=20,
-            values=['auto','manual']
+            width=24,
+            values=['auto','manual_end','manual_start']
         )
         self.align_mode_cb.grid(row=1,column=1,sticky='w',padx=6)
-        ttk.Label(f2,text='Manual t_opt (s)').grid(row=1,column=2,sticky='w')
+        ttk.Label(f2,text='End-ref delta (s)').grid(row=1,column=2,sticky='w')
         ttk.Entry(f2,textvariable=self.manual_t_opt,width=12).grid(row=1,column=3,sticky='w',padx=6)
-        ttk.Label(f2,text='Feature extraction is marker-based in a separate window.').grid(row=2,column=0,columnspan=6,sticky='w')
-        b=ttk.Frame(f2); b.grid(row=3,column=0,columnspan=6,sticky='w',pady=6)
+        ttk.Label(f2,text='ACQ second at XDF start').grid(row=2,column=0,sticky='w')
+        ttk.Entry(f2,textvariable=self.manual_start_s,width=12).grid(row=2,column=1,sticky='w',padx=6)
+        ttk.Label(f2,text='Start fine tune (s)').grid(row=2,column=2,sticky='w')
+        ttk.Entry(f2,textvariable=self.manual_fine_s,width=12).grid(row=2,column=3,sticky='w',padx=6)
+        ttk.Label(f2,text='manual_start uses start + fine tune and writes only the ACQ/XDF overlap. Feature extraction is marker-based in a separate window.').grid(row=3,column=0,columnspan=6,sticky='w')
+        b=ttk.Frame(f2); b.grid(row=4,column=0,columnspan=6,sticky='w',pady=6)
         self.btn_align=ttk.Button(b,text='Run Alignment',command=self.run_align_btn); self.btn_align.pack(side='left',padx=(0,8))
         self.btn_clean=ttk.Button(b,text='Run Cleaning',command=self.run_clean_btn); self.btn_clean.pack(side='left',padx=(0,8))
         self.btn_feature=ttk.Button(b,text='Open Feature GUI',command=self.open_feature_gui); self.btn_feature.pack(side='left',padx=(0,8))
         self.btn_all=ttk.Button(b,text='Run Full Pipeline (Align+Clean)',command=self.run_all); self.btn_all.pack(side='left')
-        ttk.Label(f2,text='Aligned CSV').grid(row=4,column=0,sticky='w'); ttk.Entry(f2,textvariable=self.aligned,width=95).grid(row=4,column=1,columnspan=5,sticky='we',padx=6)
-        ttk.Label(f2,text='Cleaned CSV').grid(row=5,column=0,sticky='w'); ttk.Entry(f2,textvariable=self.cleaned,width=95).grid(row=5,column=1,columnspan=5,sticky='we',padx=6)
+        ttk.Label(f2,text='Aligned CSV').grid(row=5,column=0,sticky='w'); ttk.Entry(f2,textvariable=self.aligned,width=95).grid(row=5,column=1,columnspan=5,sticky='we',padx=6)
+        ttk.Label(f2,text='Cleaned CSV').grid(row=6,column=0,sticky='w'); ttk.Entry(f2,textvariable=self.cleaned,width=95).grid(row=6,column=1,columnspan=5,sticky='we',padx=6)
         f3=ttk.LabelFrame(m,text='3) Visualizers',padding=8); f3.pack(fill='x',pady=4)
         ttk.Label(f3,text='CSV').grid(row=0,column=0,sticky='w'); ttk.Entry(f3,textvariable=self.csv,width=95).grid(row=0,column=1,sticky='we',padx=6); ttk.Button(f3,text='Browse',command=self.pick_csv).grid(row=0,column=2)
         ttk.Button(f3,text='Load CSV Columns',command=self.load_cols).grid(row=1,column=1,sticky='w',pady=4)
@@ -343,7 +348,7 @@ class App:
         xdf_end=float(xt0[-1]) if len(xt0)>0 else 0.0
         t_end_to_end=acq_end-xdf_end
 
-        if mode=='manual':
+        if mode=='manual_end':
             # End-referenced manual control:
             # t_opt = end_to_end_offset + manual_delta
             # manual_delta lets user fine-tune around ACQ-end -> XDF-end alignment.
@@ -353,6 +358,18 @@ class App:
             self.set(
                 f'Alignment mode: manual(end-ref), '
                 f'end_to_end={t_end_to_end:.3f}s, manual_delta={manual_delta:.3f}s, t_opt={t_opt:.3f}s'
+            )
+        elif mode=='manual_start':
+            # Direct placement: ACQ sample at this second maps to XDF time zero.
+            start_s=float(self.manual_start_s.get())
+            fine_s=float(self.manual_fine_s.get())
+            t_opt=start_s+fine_s
+            if t_opt<0 or t_opt>=acq_end:
+                raise RuntimeError(f'Manual start placement {t_opt:.3f}s must fall within the ACQ recording (0–{acq_end:.3f}s).')
+            align_used='manual_start_ref'
+            self.set(
+                f'Alignment mode: manual(start-ref), ACQ@XDF-start={start_s:.3f}s, '
+                f'fine_tune={fine_s:.3f}s, applied_start={t_opt:.3f}s'
             )
         elif mode=='auto':
             # Main-branch behavior: end-flatline on same channel, fallback to overlap-maximizing candidates.
@@ -401,15 +418,19 @@ class App:
             if t_opt is None:
                 raise RuntimeError('No flatline found in XDF physio stream.\n\nDEBUG:\n' + '\n'.join(dbg[-120:]))
         else:
-            raise RuntimeError("Unknown alignment mode. Use auto or manual.")
+            raise RuntimeError("Unknown alignment mode. Use auto, manual_end, or manual_start.")
 
         # Keep full ACQ timeline after chosen alignment offset.
         at=np.arange(len(adf),dtype=float)/asr
         at_abs=(at-t_opt)+float(xt[0])
         out=pd.DataFrame({'time':at_abs})
         for c in adf.columns: out[f'ACQ_{self._clean(c)}']=adf[c].values
-        # Drop early ACQ lead-in before XDF start.
+        # Drop ACQ lead-in before XDF start.  Start-referenced manual mode is
+        # deliberately limited to the overlap, so it never retains ACQ after
+        # this XDF file ends.
         out=out[out['time']>=float(xt[0])].reset_index(drop=True)
+        if mode=='manual_start':
+            out=out[out['time']<=float(xt[-1])].reset_index(drop=True)
         if len(out)<3:
             raise RuntimeError('After start-time trim, aligned ACQ is too short. Check alignment mode/offset.')
         if self.include.get():
@@ -791,9 +812,15 @@ class App:
                 else: xd.columns=['ECG']
                 if ccol not in c.columns or scol not in xd.columns: raise RuntimeError('Selected signal columns not found.')
                 self.set_progress(75,'Overlay plot: preparing interpolation...')
-                tc=c['time'].to_numpy(float); xt=np.asarray(st['time_stamps'],float); t0=float(tc[0]); tt=tc-t0; xt=xt-t0
-                o=np.argsort(xt); yi=np.interp(tt,xt[o],pd.to_numeric(xd[scol],errors='coerce').to_numpy(float)[o])
-                yc=pd.to_numeric(c[ccol],errors='coerce').to_numpy(float)
+                # Aligned CSV time is on the original XDF timestamp clock.
+                # Interpolate directly on that clock so start-referenced and
+                # automatic alignments are both displayed without re-basing.
+                tc=c['time'].to_numpy(float); xt=np.asarray(st['time_stamps'],float)
+                o=np.argsort(xt); xt=xt[o]; xv=pd.to_numeric(xd[scol],errors='coerce').to_numpy(float)[o]
+                in_range=(tc>=xt[0])&(tc<=xt[-1])
+                if np.sum(in_range)<2: raise RuntimeError('Selected CSV and XDF stream have no overlapping timestamps.')
+                tc=tc[in_range]; yc=pd.to_numeric(c[ccol],errors='coerce').to_numpy(float)[in_range]
+                yi=np.interp(tc,xt,xv); tt=tc-float(tc[0])
                 return (tt,yc,yi,ccol,scol)
             def ok(res):
                 tt,yc,yi,ccol2,scol2=res
